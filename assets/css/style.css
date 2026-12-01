@@ -107,8 +107,8 @@
 
   /* ── DRIFTING CONTOUR LINES ──
      A fixed canvas behind everything; index.js redraws the lines each frame.
-     Its colour is the ink colour, which the script reads for the stroke, and
-     the opacity here is the single knob for how loud the pattern is. */
+     Its colour is the ink colour, which the script reads for the stroke; the
+     --contour-* variables below are the knobs for how loud the pattern is. */
   .contours {
     position: fixed;
     inset: 0;
@@ -117,9 +117,21 @@
     z-index: -1;
     pointer-events: none;
     color: var(--ink);
-    opacity: 0.11;
   }
-  [data-theme="dark"] .contours { opacity: 0.09; }
+  /* --contour-alpha is how loud the ink lines are. Every Nth level
+     (--contour-accent-every, 0 = none) is drawn in the lime accent instead,
+     at its own strength — kept high so it reads as the bright lime rather
+     than a muddy olive blend. */
+  :root {
+    --contour-alpha: 0.16;
+    --contour-accent: var(--accent-fill);
+    --contour-accent-alpha: 0.95;
+    --contour-accent-every: 8;
+  }
+  [data-theme="dark"] {
+    --contour-alpha: 0.09;
+    --contour-accent-every: 0;   /* no lime lines in dark mode */
+  }
 
   /* ── NAVIGATION ── */
   nav {
@@ -1511,28 +1523,28 @@
      enough that the lines still read through it as soft
      ghosts, a thin edge, a top highlight and a drop
      shadow. No gradients anywhere. The nav and footer
-     capsules are denser glass, since content scrolls
-     under them.
+     capsules are as clear as the cards, but blur much
+     harder (28px), since content scrolls under them.
      ─────────────────────────────────────────── */
 
   :root {
     --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
 
-    --glass-blur: 4px;
-    --glass-sat: 180%;
+    --glass-blur: 2px;
+    --glass-sat: 100%;
     --glass-radius: 22px;
 
-    --gf-1: rgba(255,255,255,0.38);
+    --gf-1: rgba(255,255,255,0.30);
     --glass-fill: var(--gf-1);
     --glass-edge: rgba(40,44,32,0.10);
     --glass-inner: inset 0 1px 0 rgba(255,255,255,0.75);
     --glass-drop: 0 1px 2px rgba(40,44,32,0.04), 0 16px 38px -20px rgba(40,44,32,0.26);
     --glass-drop-hover: 0 2px 4px rgba(40,44,32,0.05), 0 28px 54px -22px rgba(40,44,32,0.34);
 
-    /* Nav capsule: lighter over the hero, denser once content passes under it */
-    --glass-nav:    rgba(244,244,237,0.60);
-    --glass-nav-on: rgba(244,244,237,0.82);
+    /* Nav capsule: lighter over the hero, a little denser once content passes under it */
+    --glass-nav:    rgba(244,244,237,0.22);
+    --glass-nav-on: rgba(244,244,237,0.30);
     /* The mobile menu is small type over live content, so it stays denser */
     --glass-menu:   rgba(244,244,237,0.94);
 
@@ -1547,8 +1559,8 @@
     --glass-drop: 0 1px 2px rgba(0,0,0,0.25), 0 16px 40px -20px rgba(0,0,0,0.70);
     --glass-drop-hover: 0 2px 4px rgba(0,0,0,0.30), 0 28px 56px -22px rgba(0,0,0,0.85);
 
-    --glass-nav:    rgba(40,44,32,0.60);
-    --glass-nav-on: rgba(40,44,32,0.82);
+    --glass-nav:    rgba(40,44,32,0.22);
+    --glass-nav-on: rgba(40,44,32,0.30);
     --glass-menu:   rgba(40,44,32,0.94);
 
     --chip-fill: rgba(244,244,237,0.06);
@@ -1780,10 +1792,10 @@
   @property --accent-2 { syntax: '<color>'; inherits: true; initial-value: #535450; }
   @property --border { syntax: '<color>'; inherits: true; initial-value: rgba(40,44,32,0.12); }
   @property --shadow { syntax: '<color>'; inherits: true; initial-value: rgba(40,44,32,0.08); }
-  @property --gf-1 { syntax: '<color>'; inherits: true; initial-value: rgba(255,255,255,0.38); }
+  @property --gf-1 { syntax: '<color>'; inherits: true; initial-value: rgba(255,255,255,0.30); }
   @property --glass-edge { syntax: '<color>'; inherits: true; initial-value: rgba(40,44,32,0.10); }
-  @property --glass-nav { syntax: '<color>'; inherits: true; initial-value: rgba(244,244,237,0.60); }
-  @property --glass-nav-on { syntax: '<color>'; inherits: true; initial-value: rgba(244,244,237,0.82); }
+  @property --glass-nav { syntax: '<color>'; inherits: true; initial-value: rgba(244,244,237,0.22); }
+  @property --glass-nav-on { syntax: '<color>'; inherits: true; initial-value: rgba(244,244,237,0.30); }
   @property --glass-menu { syntax: '<color>'; inherits: true; initial-value: rgba(244,244,237,0.94); }
   @property --chip-fill { syntax: '<color>'; inherits: true; initial-value: rgba(40,44,32,0.04); }
   @property --chip-edge { syntax: '<color>'; inherits: true; initial-value: rgba(40,44,32,0.10); }

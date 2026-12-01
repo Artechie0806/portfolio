@@ -139,7 +139,7 @@
         I build and operate LLM systems in production. At Innoviti I self-host quantized models on a single 96&nbsp;GB machine, train task-specific vision models for document extraction, and spend most of my time on the parts that don't demo well: throughput, cost per token, and the failure modes that only show up at volume.
       </p>
       <p>
-        The projects below apply the same instinct on my own time — multi-agent pipelines where the real work is constraining the model rather than prompting it. Where a result turned out to be wrong, I've written up why instead of quietly reporting the better number.
+        The personal projects below apply the same instinct on my own time — multi-agent pipelines where the real work is constraining the model rather than prompting it. Where a result turned out to be wrong, I've written up why instead of quietly reporting the better number.
       </p>
       <h3 style="margin-top:1.5rem;">What I'm Looking For</h3>
       <p>
@@ -333,6 +333,48 @@
     <span class="section-num">04</span>
     <h2 class="section-title">Featured <em>Projects</em></h2>
     <div class="section-line"></div>
+  </div>
+
+  <div class="project-category-label">⬡ &nbsp; Live Products · Built at Innoviti</div>
+  <div class="projects-grid">
+
+    <div class="project-card reveal">
+        <div class="project-type">Multi-Agent LLM · Reconciliation · Event-Driven</div>
+        <h3 class="project-title">sparcsras.ai - Revenue Assurance Agents</h3>
+        <p class="project-desc">Checks a retailer's card and UPI sales against the settlement reports its banks send, finds money that never arrived or fees charged above contract, and takes the claim back to the bank on its own — writing it, mailing it, reading the reply, and chasing until the money shows up.</p>
+        <p class="project-problem">Problem: Every bank reports settlements in a spreadsheet of its own design, so a missing credit or an overcharged fee is only found if someone matches each sale to each settlement line by hand — and then writes to the bank and follows it up for weeks.</p>
+        <div class="project-stack">
+            <span class="stack-tag">Python</span><span class="stack-tag">Flask</span><span class="stack-tag">LangGraph</span><span class="stack-tag">Qwen3 (vLLM)</span><span class="stack-tag">DuckDB</span><span class="stack-tag">Gmail API</span><span class="stack-tag">PostgreSQL</span>
+        </div>
+        <div class="project-results">
+            <strong>Results</strong>
+            Built the agent layer as an event bus with five agents: bank and third-party intake agents read the mailbox and load settlement files in any layout, a recon agent reconciles them, a claims agent sends the bank a bank-ready claim sheet, reads its replies, follows up and closes the claim when a later recon shows the money back, and a report agent mails a daily summary. Every number comes from DuckDB; the model only reads mail, proposes a new file's column mapping, and writes prose around facts it is handed. A live panel shows each agent's current step.
+        </div>
+        <div class="project-links">
+            <a href="https://sparcsras.ai/" target="_blank" rel="noopener noreferrer" class="project-link" title="Opens the sign-in page">↗ Live site</a>
+        </div>
+    </div>
+
+    <!-- TODO: the monorepo's git history only shows a colleague's commits on sanketdigital.ai
+         (everything before the 2026-09-30 baseline snapshot is unrecorded). Trim anything
+         below that you didn't build yourself. -->
+    <div class="project-card reveal">
+        <div class="project-type">LLM Analytics · Guardrails · Text-to-SQL</div>
+        <h3 class="project-title">sanketdigital.ai - Retail Spend Insights</h3>
+        <p class="project-desc">SANKET, a public insights platform built with the Retailers Association of India (RAI). Ask in plain English what consumers are buying, where, and how they pay, and get an answer with a chart or a map, drawn from same-store retail spend across fashion, grocery, jewellery and consumer electronics.</p>
+        <p class="project-problem">Problem: The data is commercially sensitive — merchant identities and absolute spend are contractually off limits — but answers come from a model that will say anything it can compute. The data can only be opened up if the guardrail is stricter than the model.</p>
+        <div class="project-stack">
+            <span class="stack-tag">Python</span><span class="stack-tag">Flask</span><span class="stack-tag">LangGraph</span><span class="stack-tag">Qwen (vLLM)</span><span class="stack-tag">DuckDB</span><span class="stack-tag">Chart.js</span><span class="stack-tag">Leaflet</span><span class="stack-tag">SSE</span>
+        </div>
+        <div class="project-results">
+            <strong>Results</strong>
+            A tool-calling agent writes SQL behind a three-way read-only guard and streams its answer over SSE with charts and pincode-level maps. Nothing reaches the browser until a two-layer guardrail passes it: a regex layer for names and amounts, then an independent model call. Answers carry growth rates only, never merchant names or spend figures, and even the model's visible reasoning is filtered sentence by sentence. A 250-case adversarial test suite pins the rules down.
+        </div>
+        <div class="project-links">
+            <a href="https://sanketdigital.ai/" target="_blank" rel="noopener noreferrer" class="project-link">↗ Live site</a>
+        </div>
+    </div>
+
   </div>
 
   <div class="project-category-label">⬡ &nbsp; AI / Machine Learning Projects</div>
@@ -598,6 +640,5 @@
     <a href="mailto:aryanrane.dev@gmail.com">Email</a>
   </div>
 </footer>
-<script src="assets/js/index.js"></script>
-</body>
+<script src="assets/js/index.js"></script></body>
 </html>

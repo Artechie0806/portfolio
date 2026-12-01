@@ -277,11 +277,18 @@ function setActive(id) {
   placeIndicator();
 }
 
+// Section positions are measured once and reused until the page changes size:
+// reading offsetTop inside a scroll handler forces a layout on every frame.
+let sectionTops = null;
 function currentSection() {
+  if (!sectionTops) sectionTops = Array.from(sections, s => [s.id, s.offsetTop]);
+  const y = window.scrollY;
   let cur = '';
-  sections.forEach(s => { if(window.scrollY >= s.offsetTop - 120) cur = s.id; });
+  sectionTops.forEach(([id, top]) => { if (y >= top - 120) cur = id; });
   return cur;
 }
+window.addEventListener('resize', () => { sectionTops = null; });
+if (window.ResizeObserver) new ResizeObserver(() => { sectionTops = null; }).observe(document.body);
 
 // A click sends the block straight to its target. While the page is still
 // smooth-scrolling there, scroll tracking is held off so the block doesn't
@@ -378,7 +385,18 @@ document.querySelectorAll('a[href^="#"]').forEach(a => {
   var dragging = false;
   var EDGE = 24; // how close to the right edge counts as "the scrollbar area"
 
-  function maxScroll() { return root.scrollHeight - window.innerHeight; }
+  // Sizes are measured once and reused until the page or window changes size;
+  // a scroll only moves the thumb. (Reading scrollHeight on every scroll
+  // forces a layout each frame.)
+  var m = null;
+  function measure() {
+    var vh = window.innerHeight, h = root.scrollHeight;
+    m = { max: h - vh, vh: vh, thumbH: Math.max(vh * vh / h, 40) }; // proportional, min 40px
+    bar.style.display = m.max > 0 ? 'block' : 'none';                // nothing to scroll
+    bar.style.height = m.thumbH + 'px';
+  }
+  function remeasure() { m = null; update(); }
+  function maxScroll() { if (!m) measure(); return m.max; }
 
   function setVisible(on) {
     bar.classList.toggle('is-visible', on);
@@ -386,14 +404,10 @@ document.querySelectorAll('a[href^="#"]').forEach(a => {
   }
 
   function update() {
-    var max = maxScroll();
-    if (max <= 0) { bar.style.display = 'none'; return; } // nothing to scroll
-    bar.style.display = 'block';
-    var vh = window.innerHeight;
-    var thumbH = Math.max(vh * vh / root.scrollHeight, 40); // proportional, min 40px
+    if (!m) measure();
+    if (m.max <= 0) return;
     var scrolled = window.scrollY || root.scrollTop;
-    bar.style.height = thumbH + 'px';
-    bar.style.transform = 'translateY(' + (scrolled / max) * (vh - thumbH) + 'px)';
+    bar.style.transform = 'translateY(' + (scrolled / m.max) * (m.vh - m.thumbH) + 'px)';
   }
 
   function flash() {
@@ -403,9 +417,9 @@ document.querySelectorAll('a[href^="#"]').forEach(a => {
   }
 
   window.addEventListener('scroll', function () { update(); flash(); }, { passive: true });
-  window.addEventListener('resize', function () { update(); flash(); });
-  if (window.ResizeObserver) new ResizeObserver(update).observe(document.body);
-  window.addEventListener('load', update);
+  window.addEventListener('resize', function () { remeasure(); flash(); });
+  if (window.ResizeObserver) new ResizeObserver(remeasure).observe(document.body);
+  window.addEventListener('load', remeasure);
   update();
 
   // Reveal the bar when the pointer nears the right edge, so the track is reachable
@@ -456,11 +470,112 @@ document.querySelectorAll('a[href^="#"]').forEach(a => {
   });
 })();
 
+// ── SCROLL SPEED LIMIT (mouse wheel / trackpad) ──
+// Wheel input moves a target position; the page glides toward it, eased, and
+// never faster than maxSpeed px/s. Input can't queue up more than `lead`
+// seconds of travel, so the page stops soon after the wheel does.
+// Keyboard, touch, anchor links, the scrollbar and find-in-page stay native:
+// any scroll that isn't ours hands control straight back. Off for
+// prefers-reduced-motion, and over anything that scrolls on its own.
+window.scrollLimit = window.scrollLimit || {
+  enabled: true,
+  maxSpeed: 2000, // px per second
+  smooth: 0.04,   // share of the remaining distance covered per 60 Hz frame
+  lead: 0.4,      // seconds of travel the wheel may queue ahead
+};
+(function () {
+  var cfg = window.scrollLimit;
+  var root = document.documentElement;
+  var reduce = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  var raf = 0, last = 0, target = 0, current = 0, written = 0;
+
+  // Page height is measured once and reused: reading scrollHeight every frame
+  // forces a layout whenever anything on the page has changed.
+  var maxY = -1;
+  function maxScroll() {
+    if (maxY < 0) maxY = Math.max(0, root.scrollHeight - window.innerHeight);
+    return maxY;
+  }
+  window.addEventListener('resize', function () { maxY = -1; });
+  if (window.ResizeObserver) new ResizeObserver(function () { maxY = -1; }).observe(document.body);
+
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+  // behavior 'instant' steps past the stylesheet's smooth scrolling without
+  // touching <html>'s style, which would restyle the whole page. Browsers
+  // without it get scroll-behavior held off on <html> for the glide instead.
+  var instant = true, heldBehavior = false;
+  function write(y) {
+    if (instant) {
+      try { window.scrollTo({ top: y, behavior: 'instant' }); written = window.scrollY; return; }
+      catch (e) { instant = false; }
+    }
+    if (!heldBehavior) { root.style.scrollBehavior = 'auto'; heldBehavior = true; }
+    window.scrollTo(0, y);
+    written = window.scrollY;
+  }
+
+  function stop() {
+    if (!raf) return;
+    cancelAnimationFrame(raf);
+    raf = 0;
+    if (heldBehavior) { root.style.scrollBehavior = ''; heldBehavior = false; }
+  }
+
+  function tick(now) {
+    var dt = Math.min(now - last, 50) / 1000;
+    last = now;
+    // Someone else moved the page (anchor link, scrollbar, keyboard): let go.
+    if (Math.abs(window.scrollY - written) > 2) { stop(); return; }
+    target = clamp(target, 0, maxScroll());
+    var diff = target - current;
+    if (Math.abs(diff) < 0.5) { current = target; write(current); stop(); return; }
+    var step = diff * (1 - Math.pow(1 - cfg.smooth, dt * 60));
+    var cap = cfg.maxSpeed * dt;
+    current += clamp(step, -cap, cap);
+    write(current);
+    raf = requestAnimationFrame(tick);
+  }
+
+  // Does something between the pointer and the page scroll this way itself?
+  function innerScroller(el, dy) {
+    if (!(el instanceof Element)) return false; // e.g. an event aimed at window/document
+    for (; el && el !== document.body && el !== root; el = el.parentElement) {
+      var oy = getComputedStyle(el).overflowY;
+      if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && el.scrollHeight > el.clientHeight + 1) {
+        if (dy < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
+      }
+    }
+    return false;
+  }
+
+  window.addEventListener('wheel', function (e) {
+    if (!cfg.enabled || reduce.matches || e.defaultPrevented || e.ctrlKey) return; // ctrl+wheel is zoom
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) return;            // sideways
+    if (root.classList.contains('loading')) return;                               // loader holds the page
+    var dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1);
+    if (!dy || innerScroller(e.target, dy)) return;
+    e.preventDefault();
+    if (!raf) {
+      current = target = written = window.scrollY;
+      last = performance.now();
+      raf = requestAnimationFrame(tick);
+    }
+    var lead = cfg.maxSpeed * cfg.lead;
+    target = clamp(clamp(target + dy, current - lead, current + lead), 0, maxScroll());
+  }, { passive: false });
+
+  // A click or key press may start its own scroll; don't fight it.
+  window.addEventListener('pointerdown', stop, true);
+  window.addEventListener('keydown', stop, true);
+})();
+
 // ── BACKGROUND: DRIFTING CONTOUR LINES ──
 // A fixed canvas behind the page draws the level lines of a slowly changing
 // noise field, like a topographic map that never quite settles. The lines
 // are traced fresh each frame (marching squares over a coarse grid), in the
-// page's ink colour at low opacity, so they follow the theme on their own.
+// page's ink colour at low opacity, so they follow the theme on their own;
+// every Nth level is drawn in the lime accent (see .contours in style.css).
 // Reduced-motion users get one still frame; hidden tabs draw nothing.
 (function () {
   var canvas = document.createElement('canvas');
@@ -515,7 +630,25 @@ document.querySelectorAll('a[href^="#"]').forEach(a => {
 
   var W = 0, H = 0, cols = 0, rows = 0, field = null, dpr = 1;
   var root = document.documentElement;
-  var ink = null;         // cached stroke colour, see draw()
+  var look = null;        // cached stroke colours and strengths, see readLook()
+  // Accent-level segments (x0,y0,x1,y1 …), reused every frame so drawing
+  // allocates nothing; it grows if a frame ever needs more room.
+  var acc = new Float32Array(8192), accN = 0;
+
+  // Everything about how the lines look lives in CSS (.contours and the
+  // --contour-* variables): the ink colour and its strength, plus every Nth
+  // level drawn in the accent colour at its own strength.
+  function readLook() {
+    var cs = getComputedStyle(canvas);
+    var every = parseInt(cs.getPropertyValue('--contour-accent-every'), 10);
+    return {
+      ink: cs.color,
+      inkAlpha: parseFloat(cs.getPropertyValue('--contour-alpha')) || 0.1,
+      accent: cs.getPropertyValue('--contour-accent').trim() || cs.color,
+      accentAlpha: parseFloat(cs.getPropertyValue('--contour-accent-alpha')) || 0,
+      every: every > 0 ? every : 0,
+    };
+  }
 
   function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -542,10 +675,18 @@ document.querySelectorAll('a[href^="#"]').forEach(a => {
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
+
+    // Reading computed style forces a style recalc, so the look is cached and
+    // only re-read every frame while the theme is changing (so the lines
+    // follow the palette fade).
+    if (!look || root.classList.contains('theme-switching')) look = readLook();
+    var every = look.every;
+    accN = 0;
     ctx.beginPath();
 
     // Marching squares: wherever a whole-number level passes between two
     // corners of a cell, find where it crosses each edge and join the points.
+    // Every Nth level goes on the accent path.
     var px = [0, 0, 0, 0], py = [0, 0, 0, 0];
     for (j = 0; j < rows - 1; j++) {
       var y0 = j * CELL, y1 = y0 + CELL;
@@ -562,49 +703,76 @@ document.querySelectorAll('a[href^="#"]').forEach(a => {
           if ((b < k) !== (c < k)) { px[n] = x1; py[n++] = y0 + CELL * (k - b) / (c - b); }   // right
           if ((d < k) !== (c < k)) { px[n] = x0 + CELL * (k - d) / (c - d); py[n++] = y1; }   // bottom
           if ((a < k) !== (d < k)) { px[n] = x0; py[n++] = y0 + CELL * (k - a) / (d - a); }   // left
-          if (n >= 2) { ctx.moveTo(px[0], py[0]); ctx.lineTo(px[1], py[1]); }
-          if (n === 4) { ctx.moveTo(px[2], py[2]); ctx.lineTo(px[3], py[3]); }
+          if (n < 2) continue;
+          if (every && ((k % every) + every) % every === 0) {
+            // Accent level: queue its segments, drawn after the ink pass.
+            if (accN + 8 > acc.length) { var grown = new Float32Array(acc.length * 2); grown.set(acc); acc = grown; }
+            acc[accN++] = px[0]; acc[accN++] = py[0]; acc[accN++] = px[1]; acc[accN++] = py[1];
+            if (n === 4) { acc[accN++] = px[2]; acc[accN++] = py[2]; acc[accN++] = px[3]; acc[accN++] = py[3]; }
+          } else {
+            ctx.moveTo(px[0], py[0]); ctx.lineTo(px[1], py[1]);
+            if (n === 4) { ctx.moveTo(px[2], py[2]); ctx.lineTo(px[3], py[3]); }
+          }
         }
       }
     }
 
-    // The canvas's CSS colour is var(--ink). Reading it forces a style
-    // recalc, so it is cached and only re-read every frame while the theme
-    // is changing (so the lines follow the palette fade).
-    if (!ink || root.classList.contains('theme-switching')) ink = getComputedStyle(canvas).color;
-    ctx.strokeStyle = ink;
     ctx.lineWidth = 1;
+    ctx.globalAlpha = look.inkAlpha;
+    ctx.strokeStyle = look.ink;
     ctx.stroke();
+    if (accN && look.accentAlpha > 0) {
+      ctx.beginPath();
+      for (k = 0; k < accN; k += 4) { ctx.moveTo(acc[k], acc[k + 1]); ctx.lineTo(acc[k + 2], acc[k + 3]); }
+      ctx.globalAlpha = look.accentAlpha;
+      ctx.strokeStyle = look.accent;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
   var still = !!(reduce && reduce.matches);
   var raf = 0, lastFrame = 0;
 
+  // The field runs on its own clock, which only advances while lines are
+  // being drawn. While the page scrolls the lines hold still: the canvas is
+  // fixed, so nothing about it needs redrawing, and every millisecond of the
+  // frame goes to the scroll. They pick up the drift where they left off.
+  var fieldTime = performance.now();
+  var lastScroll = -Infinity, SCROLL_HOLD = 200;
+  window.addEventListener('scroll', function () { lastScroll = performance.now(); }, { passive: true });
+
   function tick(now) {
     raf = requestAnimationFrame(tick);
     if (now - lastFrame < FRAME_MS) return;
+    var dt = Math.min(now - lastFrame, 100);
     lastFrame = now;
-    draw(now);
+    if (now - lastScroll < SCROLL_HOLD) return;
+    fieldTime += dt;
+    draw(fieldTime);
   }
   function start() { if (!raf && !still && !document.hidden) raf = requestAnimationFrame(tick); }
   function stop() { if (raf) { cancelAnimationFrame(raf); raf = 0; } }
 
   resize();
-  draw(performance.now());
+  draw(fieldTime);
   start();
 
-  window.addEventListener('resize', function () { resize(); draw(performance.now()); });
+  window.addEventListener('resize', function () { resize(); draw(fieldTime); });
   document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); else start(); });
   if (reduce && reduce.addEventListener) {
     reduce.addEventListener('change', function (e) { still = e.matches; if (still) stop(); else start(); });
   }
-  // Any theme change drops the cached ink colour so the next frame picks up
-  // the new one. A still frame has to be repainted by hand when that happens;
-  // wait out the palette fade first.
+  // Any theme change drops the cached look so the next frame picks up the new
+  // one. A still frame has to be repainted by hand when that happens; wait
+  // out the palette fade first.
   new MutationObserver(function (records) {
-    ink = null;
+    look = null;
     var themed = records.some(function (r) { return r.attributeName === 'data-theme'; });
-    if (still && themed) setTimeout(function () { ink = null; draw(performance.now()); }, 700);
+    if (still && themed) setTimeout(function () { look = null; draw(fieldTime); }, 700);
   }).observe(root, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+
+  // For anything that changes the --contour-* variables at runtime.
+  window.contours = { refresh: function () { look = null; if (still) draw(fieldTime); } };
 })();
